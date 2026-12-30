@@ -128,13 +128,13 @@ class BibleProvider {
         book,
         chapter: ch,
         status: "verified_scripture",
-        statusLabel: "Teks Alkitab Terverifikasi (Impor)",
+        statusLabel: (imported.translation || "").includes("AYT") ? "AYT (Alkitab Yang Terbuka · Gratis)" : "Teks Alkitab Terverifikasi (Impor)",
         translation: imported.translation || "TB2",
         source: imported.source || this.sourceMeta.sourceName || "Paket Impor Pengguna",
         verses: imported.verses,
         crossRefs,
         narrativeSummary: `Bagian struktural ${book.name} pasal ${ch} dalam kategori ${book.category} (${book.testament === "OT" ? "Perjanjian Lama" : "Perjanjian Baru"}).`,
-        historicalNote: "Teks ayat di atas berasal dari paket sumber yang Anda impor ke sistem. Pastikan sumber memiliki izin distribusi/penggunaan resmi.",
+        historicalNote: (imported.translation || "").includes("AYT") ? "Teks ayat di atas berasal dari Alkitab Yang Terbuka (AYT) melalui Free Use Bible API (bible.helloao.org) yang bebas digunakan." : "Teks ayat di atas berasal dari paket sumber yang Anda impor ke sistem. Pastikan sumber memiliki izin distribusi/penggunaan resmi.",
         theologicalNote: "Interpretasi teologis tidak dicampur dengan teks ayat; gunakan catatan renungan atau pendalaman pribadi secara terpisah."
       };
     }
@@ -179,6 +179,53 @@ class BibleProvider {
     });
     this.sourceMeta.translation = remote.translation || this.sourceMeta.translation;
     this.sourceMeta.sourceName = remote.source || this.sourceMeta.sourceName;
+    this._recountStats();
+    this._persistToLocalStorage();
+    return this.getChapter(book.id, ch);
+  }
+
+  /**
+   * Mengambil teks Alkitab Bahasa Indonesia terbuka (Alkitab Yang Terbuka / AYT)
+   * dari Free Use Bible API (bible.helloao.org) tanpa API key, lalu menyimpannya
+   * di cache lokal agar cepat dibuka kembali dan hemat kuota.
+   */
+  async fetchChapterFromFreeApi(bookId, chapterNum, translationId = "ind_ayt") {
+    const book = getBookById(bookId);
+    const ch = Number(chapterNum);
+    if (!book || ch < 1 || ch > book.chapters) return null;
+
+    const url = `https://bible.helloao.org/api/${translationId}/${book.id}/${ch}.simple.json`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`API mengembalikan HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const content = json?.chapter?.content;
+    if (!Array.isArray(content)) {
+      throw new Error("Format respons API Alkitab tidak dikenali.");
+    }
+
+    const verses = [];
+    for (const item of content) {
+      if (item?.type === "verse" && item.number != null) {
+        const cleanText = String(
+          Array.isArray(item.content) ? item.content.join(" ") : (item.text ?? "")
+        ).replace(/\s+/g, " ").trim();
+        if (cleanText) {
+          verses.push({ verse: Number(item.number), text: cleanText });
+        }
+      }
+    }
+    if (verses.length === 0) {
+      throw new Error("Tidak ada ayat yang ditemukan untuk pasal ini.");
+    }
+
+    const key = `${book.id}:${ch}`;
+    this.importedChapters.set(key, {
+      verses,
+      translation: translationId === "ind_ayt" ? "AYT (Alkitab Yang Terbuka)" : translationId.toUpperCase(),
+      source: `Free Use Bible API (bible.helloao.org · ${translationId})`
+    });
     this._recountStats();
     this._persistToLocalStorage();
     return this.getChapter(book.id, ch);

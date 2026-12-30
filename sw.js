@@ -4,7 +4,7 @@
  * dengan fallback cache saat offline. Tidak pernah meng-cache endpoint live Firebase.
  */
 
-const CACHE_NAME = "bwa-shell-v3";
+const CACHE_NAME = "bwa-shell-v5";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

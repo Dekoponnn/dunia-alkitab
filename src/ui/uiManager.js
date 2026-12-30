@@ -195,7 +195,7 @@ export class UIManager {
       </div>
       <div class="hud-meta" style="margin-bottom:10px;">
         Progres Baca: ${saveManager.data.readChapters.length}/${TOTAL_CHAPTERS} pasal (${readPct}%) ·
-        Teks TB2 terimpor: ${meta.importedChapterCount} pasal (${meta.importedVerseCount} ayat)
+        Teks tersimpan: ${meta.importedChapterCount} pasal (${meta.importedVerseCount} ayat)
       </div>
     `;
 
@@ -224,7 +224,11 @@ export class UIManager {
               <span class="badge badge-missing">${esc(chData.statusLabel)}</span>
               <p style="margin-top:8px;">${esc(chData.historicalNote)}</p>
               <p class="hud-meta" style="margin-top:6px;">${esc(chData.theologicalNote)}</p>
-              ${firebaseService.status === "ready" && firebaseService.user ? `<button id="btnFetchFirestoreCh" class="btn btn-sm btn-primary" style="margin-top:8px;">Ambil dari Cloud Firestore</button>` : ""}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button id="btnFetchFreeApiCh" class="btn btn-sm btn-primary">Muat Teks Indonesia Gratis (AYT)</button>
+                ${firebaseService.status === "ready" && firebaseService.user ? `<button id="btnFetchFirestoreCh" class="btn btn-sm">Ambil TB2 dari Firestore</button>` : ""}
+              </div>
+              <p id="freeApiStatus" class="hud-meta" style="margin-top:6px;"></p>
             </div>
           `;
 
@@ -322,7 +326,7 @@ export class UIManager {
       `;
     }
 
-    this.openModal("Pustaka Alkitab (TB2)", tabsHtml + content);
+    this.openModal("Pustaka Alkitab (66 Kitab)", tabsHtml + content);
 
     // Event bindings
     this.modalBody.querySelectorAll("[data-btab]").forEach((btn) => {
@@ -382,6 +386,33 @@ export class UIManager {
         this.toast(`Ditandai selesai dibaca: ${label} (+15 XP)`);
         this.openBibleLibrary("reader");
       });
+      const btnFree = document.getElementById("btnFetchFreeApiCh");
+      const freeStatus = document.getElementById("freeApiStatus");
+      if (btnFree) {
+        const loadAyt = async (silentAuto = false) => {
+          btnFree.disabled = true;
+          btnFree.textContent = "Memuat ayat AYT...";
+          if (freeStatus) freeStatus.textContent = "Mengambil teks Indonesia terbuka (AYT) dari bible.helloao.org...";
+          try {
+            const loaded = await bibleProvider.fetchChapterFromFreeApi(this.currentBookId, this.currentChapter, "ind_ayt");
+            if (loaded && this.isModalOpen()) {
+              if (!silentAuto) this.toast("Teks Alkitab (AYT) berhasil dimuat.");
+              this.openBibleLibrary("reader");
+            }
+          } catch (err) {
+            if (freeStatus) freeStatus.textContent = `Gagal memuat AYT: ${err.message}. Ketuk tombol untuk mencoba lagi.`;
+            btnFree.disabled = false;
+            btnFree.textContent = "Muat Teks Indonesia Gratis (AYT)";
+          }
+        };
+        btnFree.addEventListener("click", () => loadAyt(false));
+        if (!this._triedAutoKeys) this._triedAutoKeys = new Set();
+        const chKey = `${this.currentBookId}:${this.currentChapter}`;
+        if (!this._triedAutoKeys.has(chKey)) {
+          this._triedAutoKeys.add(chKey);
+          loadAyt(true);
+        }
+      }
       const btnFs = document.getElementById("btnFetchFirestoreCh");
       if (btnFs) {
         btnFs.addEventListener("click", async () => {
