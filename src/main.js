@@ -1,7 +1,7 @@
 /**
  * Titik Masuk Utama Aplikasi — Petualangan Dunia Alkitab 3D
- * Mengoordinasikan seluruh modul independen (Babylon.js, Karakter, Kamera,
- * Dunia, Audio, Save, Firebase, Multipemain, Input, dan UI).
+ * Tombol menu, Pustaka Alkitab, Multipemain, dan Firebase DIHUBUNGKAN LEBIH DULU
+ * sebelum inisialisasi 3D agar gangguan WebGL di HP tidak pernah membekukan menu.
  */
 
 import { TOTAL_BOOKS, TOTAL_CHAPTERS } from "./data/bibleCanon.js";
@@ -25,6 +25,9 @@ let timeSec = 0;
 let currentInteractable = null;
 let lastCoopLocal = { pad_a: false, pad_b: false };
 let lastCoopRemote = { pad_a: false, pad_b: false };
+let mpState = { status: "offline", roomCode: null, peerCount: 0 };
+let engine3DReady = false;
+let engineErrorMsg = null;
 
 const canvas = document.getElementById("renderCanvas");
 const mainMenu = document.getElementById("mainMenu");
@@ -33,34 +36,17 @@ const interactHint = document.getElementById("interactHint");
 const minimap = new Minimap(document.getElementById("minimapCanvas"));
 const menuStatusText = document.getElementById("menuStatusText");
 
-// 1. Inisialisasi Babylon.js Engine
-const engineHost = new BabylonEngineHost(canvas);
-const scene = engineHost.init(saveManager.data.settings.quality);
+// Referensi subsistem 3D (diisi secara aman di init3D)
+let engineHost = null;
+let scene = null;
+let worldBuilder = null;
+let atmosphere = null;
+let playerRig = null;
+let cameraController = null;
+let playerController = null;
+const multiplayer = new MultiplayerManager(null);
 
-// 2. Pembangun Dunia & Pemain Lokal
-const worldBuilder = new WorldBuilder(scene, engineHost);
-const atmosphere = new AtmosphereSystem(scene, engineHost);
-atmosphere.setQuality(saveManager.data.settings.quality);
-atmosphere.setDayCycleEnabled(Boolean(saveManager.data.settings.dayCycleEnabled));
-const playerRig = createCharacterRig(scene, "local_player", {
-  robeColor: "#2c5f8a",
-  accentColor: "#e6bf6c",
-  labelText: saveManager.data.displayName,
-  labelColor: "#fff1c7"
-});
-playerRig.root.position.set(
-  saveManager.data.position.x || 0,
-  0,
-  saveManager.data.position.z || -6
-);
-
-const cameraController = new CameraController(scene, canvas, playerRig.root);
-cameraController.setSensitivity(saveManager.data.settings.cameraSensitivity);
-
-const playerController = new LocalPlayerController(playerRig, cameraController, audioManager);
-const multiplayer = new MultiplayerManager(scene);
-
-// 3. UI Manager
+// 1. UI Manager (langsung aktif bahkan tanpa WebGL)
 const ui = new UIManager({
   multiplayer,
   onTravel: (locationId) => travelTo(locationId),
@@ -76,15 +62,18 @@ const ui = new UIManager({
     }
     refreshHud();
   },
-  onQualityChange: (q) => { engineHost.setQuality(q); atmosphere.setQuality(q); },
-  onDayCycleChange: (en) => atmosphere.setDayCycleEnabled(en),
+  onQualityChange: (q) => {
+    if (engineHost) engineHost.setQuality(q);
+    if (atmosphere) atmosphere.setQuality(q);
+  },
+  onDayCycleChange: (en) => {
+    if (atmosphere) atmosphere.setDayCycleEnabled(en);
+  },
   onAudioChange: (enabled, vol) => {
     audioManager.setEnabled(enabled);
     audioManager.setVolume(vol);
   }
 });
-
-let mpState = { status: "offline", roomCode: null, peerCount: 0 };
 
 multiplayer.setCallbacks({
   onStatusChange: (s) => {
@@ -106,52 +95,54 @@ multiplayer.setCallbacks({
   }
 });
 
-// 4. Input Controller (Android Joystick + Desktop WASD/Space/E)
-const input = new InputController({
-  joystickBase: document.getElementById("joystickBase"),
-  joystickKnob: document.getElementById("joystickKnob"),
-  jumpBtn: document.getElementById("btnTouchJump"),
-  interactBtn: document.getElementById("btnTouchInteract"),
-  onJump: () => {
-    if (gameRunning && !ui.isModalOpen()) {
-      audioManager.unlock();
-      playerController.jump();
-    }
-  },
-  onInteract: () => triggerInteraction(),
-  onMenuToggle: () => {
-    if (ui.isModalOpen()) {
-      ui.closeModal();
-    } else if (gameRunning) {
-      showMainMenu();
-    }
-  }
-});
+function refreshHud() {
+  ui.updateHud(saveManager.data.currentLocation, mpState);
+}
 
-interactHint.addEventListener("click", () => triggerInteraction());
+function updateCoopVisuals() {
+  if (!worldBuilder) return;
+  const padAActive = Boolean(lastCoopLocal.pad_a || lastCoopRemote.pad_a);
+  const padBActive = Boolean(lastCoopLocal.pad_b || lastCoopRemote.pad_b);
+  worldBuilder.setCoopPadVisual("pad_a", padAActive);
+  worldBuilder.setCoopPadVisual("pad_b", padBActive);
 
-// Opsional tap-to-move pada tanah 3D (hanya klik/ketuk singkat tanpa drag kamera)
-let _downPt = null;
-canvas.addEventListener("pointerdown", (e) => {
-  _downPt = { x: e.clientX, y: e.clientY, t: Date.now() };
-});
-canvas.addEventListener("pointerup", (e) => {
-  if (!_downPt || !gameRunning || ui.isModalOpen()) return;
-  const dist = Math.hypot(e.clientX - _downPt.x, e.clientY - _downPt.y);
-  const elapsed = Date.now() - _downPt.t;
-  _downPt = null;
-  if (dist < 10 && elapsed < 260) {
-    const pick = scene.pick(e.clientX, e.clientY, (m) => m.name.startsWith("ground_") || m.name.startsWith("plaza_"));
-    if (pick?.hit && pick.pickedPoint) {
-      playerController.setMoveTarget(pick.pickedPoint.x, pick.pickedPoint.z);
+  if (padAActive && padBActive) {
+    const mission = getMissionByLocation(saveManager.data.currentLocation);
+    if (mission) {
+      for (const obj of mission.objectives) {
+        if (obj.type === "coop" && saveManager.completeObjective(mission.id, obj.id)) {
+          audioManager.playSfx("discover");
+          ui.toast("Segel Batu Kooperatif aktif! Objektif selesai.");
+          multiplayer.broadcastSharedMission(mission.id, obj.id);
+          refreshHud();
+        }
+      }
     }
   }
-});
+}
 
-// 5. Bangun lokasi awal
+function checkLocalCoopPads() {
+  if (!playerRig || !worldBuilder) return;
+  const p = playerRig.root.position;
+  for (const pad of worldBuilder.coopPads) {
+    const inside = Math.hypot(p.x - pad.position.x, p.z - pad.position.z) < 1.35;
+    if (inside !== Boolean(lastCoopLocal[pad.id])) {
+      lastCoopLocal[pad.id] = inside;
+      multiplayer.setCoopPadState(pad.id, inside);
+      updateCoopVisuals();
+    }
+  }
+}
+
 function travelTo(locationId) {
+  if (!engine3DReady || !worldBuilder || !playerController) {
+    saveManager.discoverLocation(locationId);
+    refreshHud();
+    ui.toast("Lokasi diperbarui (Mode tanpa 3D).");
+    return;
+  }
   const loc = worldBuilder.buildLocation(locationId);
-  atmosphere.applyWeatherForLocation(loc);
+  if (atmosphere) atmosphere.applyWeatherForLocation(loc);
   playerController.teleport(0, 0, -6);
   const isNew = saveManager.discoverLocation(loc.id);
   audioManager.startAmbientLoop(loc.ambient);
@@ -222,45 +213,6 @@ function triggerInteraction() {
   }
 }
 
-function updateCoopVisuals() {
-  const padAActive = Boolean(lastCoopLocal.pad_a || lastCoopRemote.pad_a);
-  const padBActive = Boolean(lastCoopLocal.pad_b || lastCoopRemote.pad_b);
-  worldBuilder.setCoopPadVisual("pad_a", padAActive);
-  worldBuilder.setCoopPadVisual("pad_b", padBActive);
-
-  if (padAActive && padBActive) {
-    const mission = getMissionByLocation(saveManager.data.currentLocation);
-    if (mission) {
-      for (const obj of mission.objectives) {
-        if (obj.type === "coop") {
-          if (saveManager.completeObjective(mission.id, obj.id)) {
-            audioManager.playSfx("discover");
-            ui.toast("Segel Batu Kooperatif aktif! Objektif selesai.");
-            multiplayer.broadcastSharedMission(mission.id, obj.id);
-            refreshHud();
-          }
-        }
-      }
-    }
-  }
-}
-
-function checkLocalCoopPads() {
-  const p = playerRig.root.position;
-  for (const pad of worldBuilder.coopPads) {
-    const inside = Math.hypot(p.x - pad.position.x, p.z - pad.position.z) < 1.35;
-    if (inside !== Boolean(lastCoopLocal[pad.id])) {
-      lastCoopLocal[pad.id] = inside;
-      multiplayer.setCoopPadState(pad.id, inside);
-      updateCoopVisuals();
-    }
-  }
-}
-
-function refreshHud() {
-  ui.updateHud(saveManager.data.currentLocation, mpState);
-}
-
 function startGame() {
   audioManager.unlock();
   audioManager.setEnabled(saveManager.data.settings.audioEnabled);
@@ -269,6 +221,9 @@ function startGame() {
   hud.classList.remove("hidden");
   gameRunning = true;
   refreshHud();
+  if (!engine3DReady && engineErrorMsg) {
+    ui.toast(`3D tidak aktif: ${engineErrorMsg}`);
+  }
 }
 
 function showMainMenu() {
@@ -277,7 +232,7 @@ function showMainMenu() {
   mainMenu.classList.remove("hidden");
 }
 
-// Binding Menu Utama & HUD
+// 2. PASANG SEMUA TOMBOL MENU & HUD LEBIH DULU (ANTI-BEKU)
 document.getElementById("btnContinueGame").addEventListener("click", startGame);
 document.getElementById("btnNewGame").addEventListener("click", () => {
   saveManager.reset();
@@ -302,71 +257,135 @@ document.querySelectorAll("[data-open]").forEach((btn) => {
   });
 });
 
-// Inisialisasi awal dunia & Firebase
-const startLoc = worldBuilder.buildLocation(saveManager.data.currentLocation);
-atmosphere.applyWeatherForLocation(startLoc);
-refreshHud();
+interactHint.addEventListener("click", () => triggerInteraction());
 
-firebaseService.init().then((ok) => {
-  if (ok) {
-    menuStatusText.textContent = `Kanon lengkap: ${TOTAL_BOOKS} kitab (${TOTAL_CHAPTERS} pasal) · Firebase siap.`;
-  } else {
-    menuStatusText.textContent = isFirebaseConfigured()
-      ? `Kanon ${TOTAL_BOOKS} kitab siap · Firebase gagal: ${firebaseService.lastError}`
-      : `Kanon ${TOTAL_BOOKS} kitab (${TOTAL_CHAPTERS} pasal) · Mode Offline (atur Firebase di Pengaturan untuk 2P online).`;
+// 3. Kontrol Input
+const input = new InputController({
+  joystickBase: document.getElementById("joystickBase"),
+  joystickKnob: document.getElementById("joystickKnob"),
+  jumpBtn: document.getElementById("btnTouchJump"),
+  interactBtn: document.getElementById("btnTouchInteract"),
+  onJump: () => {
+    if (gameRunning && !ui.isModalOpen() && playerController) {
+      audioManager.unlock();
+      playerController.jump();
+    }
+  },
+  onInteract: () => triggerInteraction(),
+  onMenuToggle: () => {
+    if (ui.isModalOpen()) ui.closeModal();
+    else if (gameRunning) showMainMenu();
   }
 });
 
-// Render loop Babylon.js
-engineHost.startLoop((dt) => {
-  timeSec += dt;
-  worldBuilder.update(dt, timeSec);
-  atmosphere.update(dt);
+// 4. Inisialisasi 3D Babylon.js secara aman (dengan laporan error jelas bila gagal)
+try {
+  engineHost = new BabylonEngineHost(canvas);
+  scene = engineHost.init(saveManager.data.settings.quality);
+  multiplayer.scene = scene;
 
-  if (gameRunning && !ui.isModalOpen()) {
-    const moveVec = input.getMoveVector();
-    playerController.update(dt, moveVec, input.isRunning());
-    cameraController.update(dt);
+  worldBuilder = new WorldBuilder(scene, engineHost);
+  atmosphere = new AtmosphereSystem(scene, engineHost);
+  atmosphere.setQuality(saveManager.data.settings.quality);
+  atmosphere.setDayCycleEnabled(Boolean(saveManager.data.settings.dayCycleEnabled));
 
-    // Deteksi interaksi terdekat
-    currentInteractable = worldBuilder.getNearestInteractable(playerRig.root.position);
-    if (currentInteractable) {
-      interactHint.textContent = `E · ${currentInteractable.label}`;
-      interactHint.classList.remove("hidden");
+  playerRig = createCharacterRig(scene, "local_player", {
+    robeColor: "#2c5f8a",
+    accentColor: "#e6bf6c",
+    labelText: saveManager.data.displayName,
+    labelColor: "#fff1c7"
+  });
+  playerRig.root.position.set(saveManager.data.position.x || 0, 0, saveManager.data.position.z || -6);
+
+  cameraController = new CameraController(scene, canvas, playerRig.root);
+  cameraController.setSensitivity(saveManager.data.settings.cameraSensitivity);
+  playerController = new LocalPlayerController(playerRig, cameraController, audioManager);
+
+  const startLoc = worldBuilder.buildLocation(saveManager.data.currentLocation);
+  atmosphere.applyWeatherForLocation(startLoc);
+
+  // Opsional tap-to-move pada tanah 3D
+  let _downPt = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    _downPt = { x: e.clientX, y: e.clientY, t: Date.now() };
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!_downPt || !gameRunning || ui.isModalOpen()) return;
+    const dist = Math.hypot(e.clientX - _downPt.x, e.clientY - _downPt.y);
+    const elapsed = Date.now() - _downPt.t;
+    _downPt = null;
+    if (dist < 10 && elapsed < 260) {
+      const pick = scene.pick(e.clientX, e.clientY, (m) => m.name.startsWith("ground_") || m.name.startsWith("plaza_"));
+      if (pick?.hit && pick.pickedPoint) {
+        playerController.setMoveTarget(pick.pickedPoint.x, pick.pickedPoint.z);
+      }
+    }
+  });
+
+  engineHost.startLoop((dt) => {
+    timeSec += dt;
+    worldBuilder.update(dt, timeSec);
+    atmosphere.update(dt);
+
+    if (gameRunning && !ui.isModalOpen()) {
+      const moveVec = input.getMoveVector();
+      playerController.update(dt, moveVec, input.isRunning());
+      cameraController.update(dt);
+
+      currentInteractable = worldBuilder.getNearestInteractable(playerRig.root.position);
+      if (currentInteractable) {
+        interactHint.textContent = `E · ${currentInteractable.label}`;
+        interactHint.classList.remove("hidden");
+      } else {
+        interactHint.classList.add("hidden");
+      }
+
+      checkLocalCoopPads();
+      multiplayer.sendLocalState(
+        playerRig.root.position,
+        playerRig.root.rotation.y,
+        playerController.currentSpeed,
+        saveManager.data.currentLocation,
+        saveManager.data.displayName
+      );
     } else {
       interactHint.classList.add("hidden");
     }
 
-    // Deteksi pelat batu kooperatif
-    checkLocalCoopPads();
+    if (gameRunning) {
+      minimap.render({
+        playerPos: playerRig.root.position,
+        playerRotY: playerRig.root.rotation.y,
+        worldBuilder,
+        remotePlayers: multiplayer.remotePlayers,
+        localLocation: saveManager.data.currentLocation
+      });
+    }
 
-    // Sinkronisasi posisi ke Firebase RTDB (hanya saat terhubung)
-    multiplayer.sendLocalState(
-      playerRig.root.position,
-      playerRig.root.rotation.y,
-      playerController.currentSpeed,
-      saveManager.data.currentLocation,
-      saveManager.data.displayName
-    );
+    multiplayer.updateRemoteVisuals(dt, saveManager.data.currentLocation);
+  });
+
+  engine3DReady = true;
+} catch (err) {
+  engineErrorMsg = err?.message || String(err);
+  console.error("Error inisialisasi 3D:", err);
+  menuStatusText.textContent = `Error 3D: ${engineErrorMsg} (Menu tetap bisa dipakai).`;
+}
+
+// 5. Status Layanan Firebase
+refreshHud();
+firebaseService.init().then((ok) => {
+  const prefix = engine3DReady ? "Siap!" : `Error 3D: ${engineErrorMsg} ·`;
+  if (ok) {
+    menuStatusText.textContent = `${prefix} Kanon ${TOTAL_BOOKS} kitab (${TOTAL_CHAPTERS} pasal) · Firebase terhubung.`;
   } else {
-    interactHint.classList.add("hidden");
+    menuStatusText.textContent = isFirebaseConfigured()
+      ? `${prefix} Kanon ${TOTAL_BOOKS} kitab · Firebase: ${firebaseService.lastError}`
+      : `${prefix} Kanon ${TOTAL_BOOKS} kitab (${TOTAL_CHAPTERS} pasal) · Mode Offline.`;
   }
-
-  if (gameRunning) {
-    minimap.render({
-      playerPos: playerRig.root.position,
-      playerRotY: playerRig.root.rotation.y,
-      worldBuilder,
-      remotePlayers: multiplayer.remotePlayers,
-      localLocation: saveManager.data.currentLocation
-    });
-  }
-
-  // Perbarui visual pemain ke-2 jika berada di lokasi yang sama
-  multiplayer.updateRemoteVisuals(dt, saveManager.data.currentLocation);
 });
 
-// Registrasi Service Worker PWA (aman diabaikan bila bukan HTTPS/localhost)
+// 6. Registrasi Service Worker PWA
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
