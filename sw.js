@@ -4,7 +4,7 @@
  * Tidak pernah menyimpan cache respons live Firebase Realtime Database / Firestore / Auth.
  */
 
-const CACHE_NAME = "bwa-shell-v1";
+const CACHE_NAME = "bwa-shell-v2";
 const APP_SHELL = [
   "./",
   "./index.html",

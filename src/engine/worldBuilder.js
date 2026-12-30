@@ -121,7 +121,7 @@ export class WorldBuilder {
     pedestal.material = stoneMat;
     pedestal.parent = this.root;
 
-    const beacon = BABYLON.MeshBuilder.CreateOctahedron("artifact_beacon", { size: 0.52 }, this.scene);
+    const beacon = BABYLON.MeshBuilder.CreatePolyhedron("artifact_beacon", { type: 1, size: 0.52 }, this.scene);
     beacon.position.set(artifactPos.x, 1.95, artifactPos.z);
     const bMat = new BABYLON.StandardMaterial("beaconMat", this.scene);
     bMat.diffuseColor = new BABYLON.Color3(1, 0.84, 0.36);
@@ -306,7 +306,7 @@ export class WorldBuilder {
       peak.parent = this.root;
 
       for (let i = 0; i < 10; i++) {
-        const rock = BABYLON.MeshBuilder.CreateDodecahedron(`rock_${i}`, { size: 0.8 + (i % 3) * 0.5 }, this.scene);
+        const rock = BABYLON.MeshBuilder.CreatePolyhedron(`rock_${i}`, { type: 2, size: 0.8 + (i % 3) * 0.5 }, this.scene);
         const a = (i / 10) * Math.PI * 2;
         rock.position.set(Math.cos(a) * 14, 0.6, Math.sin(a) * 13);
         rock.material = stoneMat;
