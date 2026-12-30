@@ -1,0 +1,13 @@
+{
+  "name": "Petualangan Dunia Alkitab 3D",
+  "short_name": "Dunia Alkitab",
+  "description": "Game petualangan 3D multipemain 2 pemain menjelajahi 66 kitab (1.189 pasal) dari Kejadian sampai Wahyu.",
+  "lang": "id",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0e131d",
+  "theme_color": "#0e131d",
+  "categories": ["games", "education", "books"]
+}

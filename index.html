@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e131d" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>Petualangan Dunia Alkitab 3D — Kejadian sampai Wahyu</title>
+  <link rel="stylesheet" href="./src/styles/main.css" />
+  <!-- Mesin 3D Wajib: Babylon.js (tanpa mencampur Three.js) -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+</head>
+<body>
+  <canvas id="renderCanvas" aria-label="Dunia 3D Petualangan Alkitab"></canvas>
+
+  <!-- MENU UTAMA -->
+  <div id="mainMenu" class="overlay-menu">
+    <div class="menu-card">
+      <div class="brand-eyebrow">Babylon.js • Firebase • Kanon TB2</div>
+      <h1 class="menu-title">Petualangan Dunia Alkitab</h1>
+      <p class="menu-subtitle">
+        Jelajahi kisah 66 kitab (1.189 pasal) dari Kejadian sampai Wahyu dalam dunia 3D interaktif bersama rekan secara daring.
+      </p>
+      <div class="menu-actions">
+        <button id="btnContinueGame" class="btn btn-primary full">Lanjutkan Petualangan</button>
+        <button id="btnNewGame" class="btn">Mulai Baru</button>
+        <button id="btnOpenMultiplayerMenu" class="btn">Multipemain (2 Pemain)</button>
+        <button id="btnOpenBibleMenu" class="btn">Pustaka Alkitab</button>
+        <button id="btnOpenSettingsMenu" class="btn">Pengaturan & Firebase</button>
+      </div>
+      <p id="menuStatusText" class="hud-meta" style="margin-top:14px;">Memeriksa status layanan...</p>
+    </div>
+  </div>
+
+  <!-- HUD DALAM GAME -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-pill">
+        <div id="hudLocation" class="hud-loc">Taman Eden</div>
+        <div class="hud-meta">
+          <span id="hudLevel">Level 1 • 0 XP</span> ·
+          <span id="hudConn"><span class="status-dot"></span>Offline</span>
+        </div>
+      </div>
+      <div class="hud-buttons">
+        <button class="hud-icon-btn" data-open="bible">Alkitab</button>
+        <button class="hud-icon-btn" data-open="study">Belajar</button>
+        <button class="hud-icon-btn" data-open="map">Peta</button>
+        <button class="hud-icon-btn" data-open="quests">Misi</button>
+        <button class="hud-icon-btn" data-open="multiplayer">2P</button>
+        <button class="hud-icon-btn" data-open="profile">Profil</button>
+        <button class="hud-icon-btn" data-open="settings">⚙</button>
+        <button class="hud-icon-btn" id="btnBackToMenu">Menu</button>
+      </div>
+    </div>
+
+    <div id="questTracker" class="quest-tracker">
+      <div class="qt-title">Misi Aktif</div>
+      <div id="questTrackerBody">Jelajahi Taman Eden</div>
+    </div>
+
+    <canvas id="minimapCanvas" class="minimap" width="110" height="110" aria-label="Peta Mini"></canvas>
+    <button id="interactHint" class="interact-hint hidden">E · Interaksi</button>
+
+    <div class="touch-controls">
+      <div id="joystickBase" class="joystick-base" aria-label="Joystick Gerak">
+        <div id="joystickKnob" class="joystick-knob"></div>
+      </div>
+      <div class="action-pad">
+        <button id="btnTouchInteract" class="action-btn">Interaksi</button>
+        <button id="btnTouchJump" class="action-btn">Lompat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DINAMIS -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="modalTitle">Judul</h2>
+        <button id="btnCloseModal" class="btn btn-sm">Tutup</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
